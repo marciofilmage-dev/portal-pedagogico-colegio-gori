@@ -50,8 +50,8 @@
   w.document.close();w.focus();setTimeout(()=>w.print(),400);
  }
  $("#activities").addEventListener("click",async e=>{
-  const p=e.target.closest("[data-print]");const v=e.target.closest("[data-view]");if(!p&&!v)return;
-  const id=(p||v).dataset.print||(p||v).dataset.view;const a=activities.find(x=>String(x.id)===String(id));if(!a)return;
+  const p=e.target.closest("[data-print]");const v=e.target.closest("[data-view]");const g=e.target.closest("[data-answer]");if(!p&&!v&&!g)return;
+  const id=(p||v||g).dataset.print||(p||v||g).dataset.view||(p||v||g).dataset.answer;const a=activities.find(x=>String(x.id)===String(id));if(!a)return;if(g){const {data,error}=await db.from("activity_answer_keys").select("answer_key").eq("activity_id",id).single();if(error){alert("Gabarito restrito ao professor que cadastrou a atividade.");return;}openPrint({...a,answer_key:data.answer_key},true);return;}
   if(v){const w=window.open("","_blank");if(!w)return;w.document.write('<html><meta charset="utf-8"><body style="font:15px Arial;max-width:760px;margin:35px auto;line-height:1.6"><h1>'+esc(a.title)+'</h1><p><b>'+esc(a.grade)+' · '+esc(a.subject)+' · '+esc(a.term)+'</b></p><h3>'+esc(a.topic)+'</h3><p>'+esc(a.skill||"")+'</p><p style="white-space:pre-wrap">'+esc(a.support_text||"")+'</p><div style="white-space:pre-wrap">'+esc(a.questions||"")+'</div><button onclick="print()">Imprimir</button></body></html>');w.document.close();}
   else openPrint(a,false);
  });
@@ -63,9 +63,10 @@
  $("#close-dialog").addEventListener("click",()=>$("#activity-dialog").close());$("#cancel").addEventListener("click",()=>$("#activity-dialog").close());
  $("#activity-form").addEventListener("submit",async e=>{
   e.preventDefault();if(!db||!session){$("#form-message").textContent="Entre com uma conta autorizada para salvar.";return;}
-  const data=Object.fromEntries(new FormData(e.currentTarget).entries());data.created_by=session.user.id;data.published=true;
-  const {error}=await db.from("activities").insert(data);
+  const data=Object.fromEntries(new FormData(e.currentTarget).entries());const answerKey=data.answer_key||"";delete data.answer_key;data.created_by=session.user.id;data.published=true;
+  const {data:created,error}=await db.from("activities").insert(data).select("id").single();
   if(error){$("#form-message").textContent="Não foi possível salvar: "+error.message;return;}
+  if(answerKey.trim()){const {error:keyError}=await db.from("activity_answer_keys").insert({activity_id:created.id,created_by:session.user.id,answer_key:answerKey});if(keyError){$("#form-message").textContent="Atividade salva, mas houve erro ao salvar o gabarito: "+keyError.message;return;}}
   $("#activity-dialog").close();await load();alert("Atividade cadastrada e publicada.");
  });
  updateAuth();load();if(db)db.auth.onAuthStateChange(()=>updateAuth());
