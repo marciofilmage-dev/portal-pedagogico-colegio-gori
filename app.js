@@ -5,6 +5,9 @@
  const subjects=["Arte","Ciências","Educação Física","Geografia","História","Língua Inglesa","Língua Portuguesa","Matemática","Educação Digital e Computação","Ensino Religioso","Biologia","Física","Química","Filosofia","Sociologia","Projeto de Vida","Itinerários Formativos"];
  const grades=["6º ano","7º ano","8º ano","9º ano","1ª série","2ª série","3ª série"];
  let activities=[],session=null;
+ const LOCAL_KEY="gori_portal_activities_v1";
+ function readLocal(){try{return JSON.parse(localStorage.getItem(LOCAL_KEY)||"[]")}catch{return[]}}
+ function writeLocal(items){try{localStorage.setItem(LOCAL_KEY,JSON.stringify(items));return true}catch(e){console.error(e);return false}}
  const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  function fillOptions(id,values,first){$(id).innerHTML='<option value="">'+first+'</option>'+values.map(x=>'<option>'+x+'</option>').join("")}
  fillOptions("#grade",grades,"Todos");fillOptions("#subject",subjects,"Todos");
@@ -21,10 +24,10 @@
  async function load(){
   let localCatalog=[];
   try{const response=await fetch("./activities.json");if(response.ok)localCatalog=await response.json();}catch(e){console.warn("Catálogo local indisponível",e);}
-  if(!db){activities=localCatalog.length?localCatalog:seed();$("#count").textContent=activities.length+" atividades no catálogo local";render();return;}
+  if(!db){const saved=readLocal();activities=[...saved,...localCatalog,...(!localCatalog.length?seed():[])];$("#count").textContent=activities.length+" atividades (inclui cadastros deste dispositivo)";render();return;}
   const {data,error}=await db.from("activities").select("id,title,stage,grade,subject,term,topic,skill,support_text,questions,activity_type,created_at").eq("published",true).order("created_at",{ascending:false});
   if(error){activities=localCatalog.length?localCatalog:seed();$("#count").textContent="Catálogo local · banco indisponível";}else{
-   const online=data||[];const ids=new Set(online.map(a=>String(a.id)));activities=[...online,...localCatalog.filter(a=>!ids.has(String(a.id)))];
+   const online=data||[];const ids=new Set(online.map(a=>String(a.id)));const saved=readLocal();const allIds=new Set([...online,...localCatalog].map(a=>String(a.id)));activities=[...online,...localCatalog.filter(a=>!ids.has(String(a.id))),...saved.filter(a=>!allIds.has(String(a.id)))];
    $("#count").textContent=activities.length+" atividades disponíveis ("+online.length+" da equipe + "+(activities.length-online.length)+" do catálogo inicial)";
   }
   render();
@@ -63,12 +66,25 @@
  ["#stage","#grade","#subject","#term","#search"].forEach(s=>$(s).addEventListener("input",render));
  $("#clear").addEventListener("click",()=>{["#stage","#grade","#subject","#term"].forEach(s=>$(s).value="");$("#search").value="";render();});
  $("#new-activity").addEventListener("click",async()=>{
-  if(!session){await login();return;}$("#activity-form").reset();$("#form-message").textContent="";$("#activity-dialog").showModal();
+  if(db&&!session){await login();if(!session)return;}
+  $("#activity-form").reset();$("#form-message").textContent=db?"Cadastro conectado ao banco de dados.":"Modo local: o cadastro ficará salvo somente neste navegador.";
+  $("#activity-dialog").showModal();
  });
  $("#close-dialog").addEventListener("click",()=>$("#activity-dialog").close());$("#cancel").addEventListener("click",()=>$("#activity-dialog").close());
  $("#activity-form").addEventListener("submit",async e=>{
-  e.preventDefault();if(!db||!session){$("#form-message").textContent="Entre com uma conta autorizada para salvar.";return;}
-  const data=Object.fromEntries(new FormData(e.currentTarget).entries());const answerKey=data.answer_key||"";delete data.answer_key;data.created_by=session.user.id;data.published=true;
+  e.preventDefault();
+  const data=Object.fromEntries(new FormData(e.currentTarget).entries());
+  if(!data.title?.trim()||!data.grade||!data.subject||!data.term||!data.topic?.trim()||!data.questions?.trim()){
+   $("#form-message").textContent="Preencha título, ano/série, componente, trimestre, conteúdo e questões.";return;
+  }
+  if(!db){
+   const saved=readLocal();data.id="local-"+Date.now();data.stage=data.stage||stageFor(data.grade);data.activity_type=data.activity_type||"Fixação";data.created_at=new Date().toISOString();
+   const answerKey=data.answer_key||"";delete data.answer_key;
+   if(!writeLocal([data,...saved])){$("#form-message").textContent="Não foi possível gravar neste navegador. Verifique o espaço disponível.";return;}
+   $("#activity-dialog").close();await load();alert("Atividade salva neste dispositivo. Para compartilhar com todos os professores, configure o banco de dados Supabase.");return;
+  }
+  if(!session){$("#form-message").textContent="Entre com uma conta autorizada para salvar no banco compartilhado.";return;}
+  const answerKey=data.answer_key||"";delete data.answer_key;data.created_by=session.user.id;data.published=true;
   const {data:created,error}=await db.from("activities").insert(data).select("id").single();
   if(error){$("#form-message").textContent="Não foi possível salvar: "+error.message;return;}
   if(answerKey.trim()){const {error:keyError}=await db.from("activity_answer_keys").insert({activity_id:created.id,created_by:session.user.id,answer_key:answerKey});if(keyError){$("#form-message").textContent="Atividade salva, mas houve erro ao salvar o gabarito: "+keyError.message;return;}}
