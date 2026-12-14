@@ -32,7 +32,7 @@
  }
  async function updateAuth(){
   if(!db)return;const {data}=await db.auth.getSession();session=data.session;
-  $("#new-activity").textContent=session?"＋ Cadastrar atividade":"Entrar para cadastrar";
+  $("#new-activity").textContent=session?"＋ Cadastrar atividade":"Entrar para cadastrar";if($("#activities").children.length)render();
  }
  async function login(){
   if(!db){alert("Configure o Supabase antes de entrar.");return;}
