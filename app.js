@@ -19,14 +19,19 @@
   ];
  }
  async function load(){
-  if(!db){activities=seed();render();$("#count").textContent="Exemplos demonstrativos · configure o banco para compartilhar";return;}
+  let localCatalog=[];
+  try{const response=await fetch("./activities.json");if(response.ok)localCatalog=await response.json();}catch(e){console.warn("Catálogo local indisponível",e);}
+  if(!db){activities=localCatalog.length?localCatalog:seed();$("#count").textContent=activities.length+" atividades no catálogo local";render();return;}
   const {data,error}=await db.from("activities").select("id,title,stage,grade,subject,term,topic,skill,support_text,questions,activity_type,created_at").eq("published",true).order("created_at",{ascending:false});
-  if(error){activities=seed();$("#count").textContent="Exemplos demonstrativos · erro ao conectar ao banco";}else{activities=data||[];$("#count").textContent=activities.length+" atividade(s) publicadas";}
+  if(error){activities=localCatalog.length?localCatalog:seed();$("#count").textContent="Catálogo local · banco indisponível";}else{
+   const online=data||[];const ids=new Set(online.map(a=>String(a.id)));activities=[...online,...localCatalog.filter(a=>!ids.has(String(a.id)))];
+   $("#count").textContent=activities.length+" atividades disponíveis ("+online.length+" da equipe + "+(activities.length-online.length)+" do catálogo inicial)";
+  }
   render();
  }
  function render(){
   const stage=$("#stage").value,grade=$("#grade").value,subject=$("#subject").value,term=$("#term").value,q=$("#search").value.toLowerCase();
-  const filtered=activities.filter(a=>(!stage||a.stage===stage)&&(!grade||a.grade===grade)&&(!subject||a.subject===subject)&&(!term||a.term===term)&&(!q||[a.title,a.topic,a.skill,a.subject,a.grade].join(" ").toLowerCase().includes(q)));
+  const filtered=activities.filter(a=>(!stage||a.stage===stage)&&(!grade||a.grade===grade)&&(!subject||a.subject===subject)&&(!term||a.term===term)&&(!q||[a.title,a.topic,a.skill,a.subject,a.grade,a.term,a.support_text,a.questions].join(" ").toLowerCase().includes(q)));
   $("#activities").innerHTML=filtered.length?filtered.map(a=>'<article class="activity-card" data-card="'+esc(a.id)+'"><div class="card-tags"><span class="tag">'+esc(a.grade)+'</span><span class="tag">'+esc(a.term)+'</span><span class="tag">'+esc(a.activity_type||"Atividade")+'</span></div><h3>'+esc(a.title)+'</h3><p class="topic">'+esc(a.subject)+' · '+esc(a.topic)+'</p><p>'+esc(a.skill||"Atividade de aprendizagem")+'</p><div class="card-actions"><button class="primary" data-print="'+esc(a.id)+'">Imprimir atividade</button><button class="ghost" data-view="'+esc(a.id)+'">Visualizar</button></div></article>').join(""):'<div class="panel empty">Nenhuma atividade encontrada. Altere os filtros ou cadastre um novo material.</div>';
   $("#count").textContent=filtered.length+" atividade(s) encontrada(s)";
  }
